@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { showToast } from '../common/ToastNotifications';
 
-const PaymentModal = ({ 
-  appointmentId, 
-  amount = 50, 
-  doctorName, 
-  dateTime, 
-  onClose, 
-  onSuccess 
+const PaymentModal = ({
+  appointmentId,
+  amount = 50,
+  doctorName,
+  dateTime,
+  onClose,
+  onSuccess
 }) => {
   const [loading, setLoading] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('card');
@@ -28,9 +28,10 @@ const PaymentModal = ({
     return parts.join(' ');
   };
 
+  // ✅ FIXED LINE 23 - Added parentheses
   const formatExpiry = (value) => {
     const v = value.replace(/\D/g, '');
-    if (v.length >= 2) {
+    if ((v.length >= 2 && v.length <= 4) || v.length === 6) {
       return `${v.substring(0, 2)}/${v.substring(2, 4)}`;
     }
     return v;
@@ -50,7 +51,6 @@ const PaymentModal = ({
     setLoading(true);
 
     try {
-      // Simulate payment processing
       await new Promise(resolve => setTimeout(resolve, 2000));
 
       const response = await axios.put(
@@ -102,7 +102,6 @@ const PaymentModal = ({
     setLoading(true);
 
     try {
-      // Simulate UPI payment
       await new Promise(resolve => setTimeout(resolve, 2000));
 
       const response = await axios.put(
@@ -138,7 +137,6 @@ const PaymentModal = ({
           <p><strong>💰 Amount:</strong> ${amount.toFixed(2)}</p>
         </div>
 
-        {/* Payment Method Selector */}
         <div style={styles.methodSelector}>
           <button
             onClick={() => { setPaymentMethod('card'); setShowQR(false); }}
@@ -160,7 +158,6 @@ const PaymentModal = ({
           </button>
         </div>
 
-        {/* Payment Content */}
         <div style={styles.paymentSection}>
           {paymentMethod === 'card' && (
             <div>
@@ -228,7 +225,6 @@ const PaymentModal = ({
               <div style={styles.cashInfo}>
                 <p>💵 You will pay <strong>${amount.toFixed(2)}</strong> at the clinic during your visit.</p>
                 <p>📋 Please bring cash or card for payment.</p>
-                <p>📍 Payment accepted at reception desk.</p>
               </div>
               <button
                 onClick={handleCashPayment}
@@ -250,7 +246,6 @@ const PaymentModal = ({
                       <p style={styles.qrSubtext}>Scan with PhonePe / Google Pay</p>
                     </div>
                     <p style={styles.upiId}>UPI ID: <strong>meditrack@paytm</strong></p>
-                    <p style={styles.upiId}>UPI ID: <strong>meditrack@upi</strong></p>
                   </div>
                 ) : (
                   <div>
@@ -259,7 +254,6 @@ const PaymentModal = ({
                       <li>Google Pay</li>
                       <li>PhonePe</li>
                       <li>Paytm</li>
-                      <li>Any UPI app</li>
                     </ul>
                     <button
                       onClick={handleUpiPayment}
@@ -324,8 +318,7 @@ const styles = {
     border: 'none',
     fontSize: '20px',
     cursor: 'pointer',
-    color: '#999',
-    padding: '0 10px'
+    color: '#999'
   },
   appointmentInfo: {
     background: '#f8f9fa',
@@ -347,8 +340,7 @@ const styles = {
     background: 'white',
     cursor: 'pointer',
     fontSize: '14px',
-    fontWeight: '500',
-    transition: 'all 0.3s'
+    fontWeight: '500'
   },
   activeMethod: {
     flex: 1,
