@@ -1,220 +1,495 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import axios from 'axios';
-import { useAuth } from '../../context/AuthContext';
 import { showToast } from '../common/ToastNotifications';
 
-const RefillRequest = () => {
-  const { user } = useAuth();
-  const [prescriptions, setPrescriptions] = useState([]);
-  const [refillHistory, setRefillHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
+const PaymentModal = ({
+  appointmentId,
+  amount = 50,
+  doctorName,
+  dateTime,
+  onClose,
+  onSuccess
+}) => {
+  const [loading, setLoading] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('card');
+  const [cardNumber, setCardNumber] = useState('');
+  const [expiry, setExpiry] = useState('');
+  const [cvc, setCvc] = useState('');
+  const [showQR, setShowQR] = useState(false);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  const formatCardNumber = (value) => {
+    const v = value.replace(/\s/g, '').replace(/\D/g, '');
+    const matches = v.match(/\d{4,16}/g);
+    const match = matches && matches[0] || '';
+    const parts = [];
+    for (let i = 0; i < match.length; i += 4) {
+      parts.push(match.substring(i, i + 4));
+    }
+    return parts.join(' ');
+  };
 
-  const fetchData = async () => {
+  // ✅ FIXED LINE 23 - Added parentheses
+  const formatExpiry = (value) => {
+    const v = value.replace(/\D/g, '');
+    if ((v.length >= 2 && v.length <= 4) || v.length === 6) {
+      return `${v.substring(0, 2)}/${v.substring(2, 4)}`;
+    }
+    return v;
+  };
+
+  const handleCardPayment = async () => {
+    if (!cardNumber || !expiry || !cvc) {
+      showToast.error('Please fill in all card details');
+      return;
+    }
+
+    if (cardNumber.replace(/\s/g, '').length < 16) {
+      showToast.error('Please enter a valid 16-digit card number');
+      return;
+    }
+
+    setLoading(true);
+
     try {
-      const [prescriptionsRes, historyRes] = await Promise.all([
-        axios.get('http://localhost:5000/api/prescriptions'),
-        axios.get('http://localhost:5000/api/refills/history')
-      ]);
-      setPrescriptions(prescriptionsRes.data.data || []);
-      setRefillHistory(historyRes.data.data || []);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
+      const response = await axios.put(
+        `http://localhost:5000/api/payments/appointments/${appointmentId}/pay`,
+        {
+          paymentMethod: 'card',
+          amount: amount
+        }
+      );
+
+      showToast.success('✅ Payment successful!');
+      onSuccess(response.data.data);
+      onClose();
     } catch (error) {
-      console.error('Error fetching data:', error);
-      showToast.error('Failed to load data');
+      console.error('Payment error:', error);
+      showToast.error(error.response?.data?.message || 'Payment failed. Please try again.');
     }
     setLoading(false);
   };
 
-  const requestRefill = async (prescriptionId) => {
+  const handleCashPayment = async () => {
+    setLoading(true);
+
     try {
-      await axios.post('http://localhost:5000/api/refills', { prescriptionId });
-      showToast.success('✅ Refill request sent to doctor!');
-      fetchData(); // Refresh data
+      const response = await axios.put(
+        `http://localhost:5000/api/payments/appointments/${appointmentId}/pay`,
+        {
+          paymentMethod: 'cash',
+          amount: amount
+        }
+      );
+
+      showToast.success('✅ Appointment confirmed! Pay at clinic during your visit.');
+      onSuccess(response.data.data);
+      onClose();
     } catch (error) {
-      showToast.error(error.response?.data?.message || 'Failed to request refill');
+      console.error('Cash payment error:', error);
+      showToast.error('Failed to confirm appointment. Please try again.');
     }
+    setLoading(false);
   };
 
-  if (loading) {
-    return <div style={styles.loading}>Loading...</div>;
-  }
+  const handleUpiPayment = async () => {
+    if (!showQR) {
+      setShowQR(true);
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
+      const response = await axios.put(
+        `http://localhost:5000/api/payments/appointments/${appointmentId}/pay`,
+        {
+          paymentMethod: 'upi',
+          amount: amount
+        }
+      );
+
+      showToast.success('✅ UPI payment successful!');
+      onSuccess(response.data.data);
+      onClose();
+    } catch (error) {
+      console.error('UPI payment error:', error);
+      showToast.error('UPI payment failed. Please try again.');
+    }
+    setLoading(false);
+  };
 
   return (
-    <div style={styles.container}>
-      <h2 style={styles.title}>💊 Prescription Refills</h2>
-
-      {/* Active Prescriptions */}
-      <h3 style={styles.subtitle}>Your Active Prescriptions</h3>
-      {prescriptions.length === 0 ? (
-        <p style={styles.emptyState}>No active prescriptions found.</p>
-      ) : (
-        <div style={styles.grid}>
-          {prescriptions.map(pres => (
-            <div key={pres._id} style={styles.card}>
-              <div style={styles.cardHeader}>
-                <span style={styles.medName}>💊 {pres.medications[0]?.name}</span>
-                <span style={styles.rxNumber}>{pres.prescriptionNumber}</span>
-              </div>
-              <div style={styles.cardDetails}>
-                <div><strong>Dosage:</strong> {pres.medications[0]?.dosage}</div>
-                <div><strong>Frequency:</strong> {pres.medications[0]?.frequency}</div>
-                <div><strong>Refills Left:</strong> {pres.refillsRemaining}</div>
-                <div><strong>Status:</strong> {pres.isActive ? '✅ Active' : '❌ Inactive'}</div>
-              </div>
-              {pres.isActive && pres.refillsRemaining > 0 && (
-                <button 
-                  onClick={() => requestRefill(pres._id)}
-                  style={styles.refillBtn}
-                >
-                  📝 Request Refill
-                </button>
-              )}
-              {pres.isActive && pres.refillsRemaining === 0 && (
-                <p style={styles.noRefills}>⚠️ No refills remaining - Please contact your doctor</p>
-              )}
-            </div>
-          ))}
+    <div style={styles.modal}>
+      <div style={styles.modalContent}>
+        <div style={styles.header}>
+          <h2 style={styles.title}>💳 Complete Payment</h2>
+          <button onClick={onClose} style={styles.closeBtn}>✖</button>
         </div>
-      )}
 
-      {/* Refill History */}
-      <h3 style={styles.subtitle}>📋 Refill History</h3>
-      {refillHistory.length === 0 ? (
-        <p style={styles.emptyState}>No refill requests yet.</p>
-      ) : (
-        <div style={styles.historyGrid}>
-          {refillHistory.map(req => (
-            <div key={req._id} style={styles.historyCard}>
-              <div style={styles.cardHeader}>
-                <span>💊 {req.prescriptionId?.medications[0]?.name || 'Unknown'}</span>
-                <span style={{
-                  ...styles.statusBadge,
-                  backgroundColor: req.status === 'approved' ? '#d4edda' :
-                                  req.status === 'denied' ? '#f8d7da' : '#fff3cd',
-                  color: req.status === 'approved' ? '#155724' :
-                         req.status === 'denied' ? '#721c24' : '#856404'
-                }}>
-                  {req.status}
-                </span>
+        <div style={styles.appointmentInfo}>
+          <p><strong>👨‍⚕️ Doctor:</strong> {doctorName}</p>
+          <p><strong>📅 Date:</strong> {new Date(dateTime).toLocaleDateString()}</p>
+          <p><strong>⏰ Time:</strong> {new Date(dateTime).toLocaleTimeString()}</p>
+          <p><strong>💰 Amount:</strong> ${amount.toFixed(2)}</p>
+        </div>
+
+        <div style={styles.methodSelector}>
+          <button
+            onClick={() => { setPaymentMethod('card'); setShowQR(false); }}
+            style={paymentMethod === 'card' ? styles.activeMethod : styles.method}
+          >
+            💳 Card
+          </button>
+          <button
+            onClick={() => { setPaymentMethod('cash'); setShowQR(false); }}
+            style={paymentMethod === 'cash' ? styles.activeMethod : styles.method}
+          >
+            💵 Cash
+          </button>
+          <button
+            onClick={() => { setPaymentMethod('upi'); setShowQR(false); }}
+            style={paymentMethod === 'upi' ? styles.activeMethod : styles.method}
+          >
+            📱 UPI
+          </button>
+        </div>
+
+        <div style={styles.paymentSection}>
+          {paymentMethod === 'card' && (
+            <div>
+              <div style={styles.testCards}>
+                <p style={styles.testLabel}>🔑 Test Cards (Simulated Mode)</p>
+                <div style={styles.testCard}>
+                  <span>💳 4242 4242 4242 4242</span>
+                  <span>12/26 • 123</span>
+                </div>
+                <div style={styles.testCard}>
+                  <span>💳 5555 5555 5555 4444</span>
+                  <span>12/26 • 123</span>
+                </div>
               </div>
-              <div style={styles.cardDetails}>
-                <div><strong>Doctor:</strong> {req.doctorId?.name || 'N/A'}</div>
-                <div><strong>Requested:</strong> {new Date(req.createdAt).toLocaleDateString()}</div>
-                {req.notes && <div><strong>Note:</strong> {req.notes}</div>}
-                {req.status !== 'pending' && (
-                  <div><strong>Reviewed:</strong> {new Date(req.reviewedDate).toLocaleDateString()}</div>
+
+              <div style={styles.formGroup}>
+                <label style={styles.label}>Card Number</label>
+                <input
+                  type="text"
+                  value={cardNumber}
+                  onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
+                  placeholder="4242 4242 4242 4242"
+                  style={styles.input}
+                  maxLength="19"
+                />
+              </div>
+
+              <div style={styles.row}>
+                <div style={styles.formGroupHalf}>
+                  <label style={styles.label}>Expiry</label>
+                  <input
+                    type="text"
+                    value={expiry}
+                    onChange={(e) => setExpiry(formatExpiry(e.target.value))}
+                    placeholder="MM/YY"
+                    style={styles.input}
+                    maxLength="5"
+                  />
+                </div>
+                <div style={styles.formGroupHalf}>
+                  <label style={styles.label}>CVC</label>
+                  <input
+                    type="password"
+                    value={cvc}
+                    onChange={(e) => setCvc(e.target.value.replace(/\D/g, ''))}
+                    placeholder="123"
+                    style={styles.input}
+                    maxLength="3"
+                  />
+                </div>
+              </div>
+
+              <button
+                onClick={handleCardPayment}
+                disabled={loading}
+                style={styles.payButton}
+              >
+                {loading ? '⏳ Processing...' : `💳 Pay $${amount.toFixed(2)}`}
+              </button>
+            </div>
+          )}
+
+          {paymentMethod === 'cash' && (
+            <div>
+              <div style={styles.cashInfo}>
+                <p>💵 You will pay <strong>${amount.toFixed(2)}</strong> at the clinic during your visit.</p>
+                <p>📋 Please bring cash or card for payment.</p>
+              </div>
+              <button
+                onClick={handleCashPayment}
+                disabled={loading}
+                style={styles.cashButton}
+              >
+                {loading ? '⏳ Processing...' : '✅ Confirm Appointment'}
+              </button>
+            </div>
+          )}
+
+          {paymentMethod === 'upi' && (
+            <div>
+              <div style={styles.upiInfo}>
+                {showQR ? (
+                  <div>
+                    <div style={styles.qrBox}>
+                      <p style={styles.qrPlaceholder}>📱 QR CODE</p>
+                      <p style={styles.qrSubtext}>Scan with PhonePe / Google Pay</p>
+                    </div>
+                    <p style={styles.upiId}>UPI ID: <strong>meditrack@paytm</strong></p>
+                  </div>
+                ) : (
+                  <div>
+                    <p>📱 Pay using any UPI app:</p>
+                    <ul style={styles.upiList}>
+                      <li>Google Pay</li>
+                      <li>PhonePe</li>
+                      <li>Paytm</li>
+                    </ul>
+                    <button
+                      onClick={handleUpiPayment}
+                      disabled={loading}
+                      style={styles.upiButton}
+                    >
+                      {loading ? '⏳ Processing...' : '📱 Show QR Code'}
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
-          ))}
+          )}
         </div>
-      )}
+
+        <button onClick={onClose} style={styles.cancelButton}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 };
 
 const styles = {
-  container: {
-    padding: '20px',
-    maxWidth: '1200px',
-    margin: '0 auto'
+  modal: {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    background: 'rgba(0,0,0,0.5)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 9999,
+    padding: '20px'
   },
-  loading: {
-    textAlign: 'center',
-    padding: '40px',
-    color: '#666'
-  },
-  title: {
-    fontSize: '28px',
-    margin: '0 0 20px 0',
-    color: '#333'
-  },
-  subtitle: {
-    color: '#333',
-    marginTop: '30px',
-    marginBottom: '15px',
-    borderBottom: '2px solid #1a73e8',
-    paddingBottom: '10px'
-  },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-    gap: '20px'
-  },
-  card: {
+  modalContent: {
     background: 'white',
-    padding: '20px',
-    borderRadius: '8px',
-    boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-    borderLeft: '4px solid #6f42c1'
+    borderRadius: '12px',
+    maxWidth: '520px',
+    width: '100%',
+    padding: '30px',
+    position: 'relative',
+    maxHeight: '90vh',
+    overflow: 'auto'
   },
-  cardHeader: {
+  header: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: '10px'
+    marginBottom: '20px',
+    borderBottom: '2px solid #f0f0f0',
+    paddingBottom: '15px'
   },
-  medName: {
-    fontWeight: 'bold',
-    fontSize: '18px',
+  title: {
+    margin: 0,
     color: '#333'
   },
-  rxNumber: {
+  closeBtn: {
+    background: 'none',
+    border: 'none',
+    fontSize: '20px',
+    cursor: 'pointer',
+    color: '#999'
+  },
+  appointmentInfo: {
+    background: '#f8f9fa',
+    padding: '15px',
+    borderRadius: '8px',
+    marginBottom: '20px',
+    fontSize: '14px'
+  },
+  methodSelector: {
+    display: 'flex',
+    gap: '10px',
+    marginBottom: '20px'
+  },
+  method: {
+    flex: 1,
+    padding: '10px',
+    border: '2px solid #ddd',
+    borderRadius: '8px',
+    background: 'white',
+    cursor: 'pointer',
+    fontSize: '14px',
+    fontWeight: '500'
+  },
+  activeMethod: {
+    flex: 1,
+    padding: '10px',
+    border: '2px solid #1a73e8',
+    borderRadius: '8px',
+    background: '#e8f0fe',
+    cursor: 'pointer',
+    fontSize: '14px',
+    fontWeight: '500',
+    color: '#1a73e8'
+  },
+  paymentSection: {
+    marginBottom: '15px'
+  },
+  testCards: {
+    background: '#e3f2fd',
+    padding: '12px',
+    borderRadius: '8px',
+    marginBottom: '15px'
+  },
+  testLabel: {
+    margin: '0 0 8px 0',
+    fontWeight: 'bold',
+    fontSize: '13px',
+    color: '#1a73e8'
+  },
+  testCard: {
+    background: 'white',
+    padding: '6px 12px',
+    borderRadius: '4px',
+    display: 'flex',
+    justifyContent: 'space-between',
+    marginBottom: '4px',
+    fontSize: '13px'
+  },
+  formGroup: {
+    marginBottom: '15px',
+    textAlign: 'left'
+  },
+  formGroupHalf: {
+    marginBottom: '15px',
+    textAlign: 'left',
+    width: '48%'
+  },
+  row: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: '10px'
+  },
+  label: {
+    display: 'block',
+    marginBottom: '5px',
+    fontWeight: '500',
+    color: '#333',
+    fontSize: '14px'
+  },
+  input: {
+    width: '100%',
+    padding: '10px',
+    border: '1px solid #ddd',
+    borderRadius: '4px',
+    fontSize: '16px',
+    boxSizing: 'border-box',
+    backgroundColor: 'white'
+  },
+  payButton: {
+    background: '#28a745',
+    color: 'white',
+    border: 'none',
+    padding: '14px 30px',
+    borderRadius: '4px',
+    fontSize: '18px',
+    fontWeight: '600',
+    cursor: 'pointer',
+    width: '100%',
+    marginTop: '10px'
+  },
+  cashInfo: {
+    background: '#fff3cd',
+    padding: '15px',
+    borderRadius: '8px',
+    textAlign: 'left',
+    marginBottom: '15px'
+  },
+  cashButton: {
+    background: '#ffc107',
+    color: '#333',
+    border: 'none',
+    padding: '14px 30px',
+    borderRadius: '4px',
+    fontSize: '18px',
+    fontWeight: '600',
+    cursor: 'pointer',
+    width: '100%'
+  },
+  upiInfo: {
+    textAlign: 'center'
+  },
+  upiList: {
+    textAlign: 'left',
+    listStyle: 'none',
+    padding: 0
+  },
+  upiButton: {
+    background: '#6f42c1',
+    color: 'white',
+    border: 'none',
+    padding: '14px 30px',
+    borderRadius: '4px',
+    fontSize: '18px',
+    fontWeight: '600',
+    cursor: 'pointer',
+    width: '100%',
+    marginTop: '10px'
+  },
+  qrBox: {
+    background: 'white',
+    padding: '30px',
+    border: '2px dashed #ddd',
+    borderRadius: '12px',
+    margin: '15px 0',
+    textAlign: 'center'
+  },
+  qrPlaceholder: {
+    fontSize: '32px',
+    margin: 0
+  },
+  qrSubtext: {
     color: '#666',
     fontSize: '14px'
   },
-  cardDetails: {
-    fontSize: '14px',
-    color: '#555'
+  upiId: {
+    background: '#f0f0f0',
+    padding: '8px',
+    borderRadius: '4px',
+    margin: '5px 0'
   },
-  refillBtn: {
-    background: '#28a745',
+  cancelButton: {
+    background: '#dc3545',
     color: 'white',
     border: 'none',
     padding: '10px 20px',
     borderRadius: '4px',
     cursor: 'pointer',
-    fontWeight: '600',
-    marginTop: '10px',
-    width: '100%'
-  },
-  noRefills: {
-    color: '#dc3545',
     fontSize: '14px',
-    marginTop: '10px',
-    background: '#f8d7da',
-    padding: '8px',
-    borderRadius: '4px',
-    textAlign: 'center'
-  },
-  emptyState: {
-    color: '#666',
-    textAlign: 'center',
-    padding: '40px',
-    background: '#f8f9fa',
-    borderRadius: '8px'
-  },
-  historyGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-    gap: '15px'
-  },
-  historyCard: {
-    background: 'white',
-    padding: '15px',
-    borderRadius: '8px',
-    boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-    borderLeft: '4px solid #17a2b8'
-  },
-  statusBadge: {
-    padding: '4px 8px',
-    borderRadius: '4px',
-    fontSize: '12px',
-    textTransform: 'capitalize'
+    width: '100%',
+    marginTop: '10px'
   }
 };
 
-export default RefillRequest;
+export default PaymentModal;
