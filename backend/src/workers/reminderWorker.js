@@ -1,6 +1,5 @@
 const cron = require('node-cron');
 const Appointment = require('../models/Appointment');
-const User = require('../models/User');
 const { sendAppointmentConfirmation } = require('../services/emailService');
 
 // Run every hour
@@ -30,9 +29,11 @@ const startReminderWorker = () => {
       for (const appointment of appointments) {
         const patient = appointment.patientId;
         const doctor = appointment.doctorId;
+
+        if (!patient || !doctor) continue;
         
         // Send reminder email
-        await sendAppointmentConfirmation(
+        const sent = await sendAppointmentConfirmation(
           patient.email,
           patient.name,
           doctor.name,
@@ -40,7 +41,9 @@ const startReminderWorker = () => {
           appointment.reason
         );
         
-        console.log(`✅ Reminder sent to ${patient.email}`);
+        if (sent) {
+          console.log(`✅ Reminder sent to ${patient.email}`);
+        }
         
         // Small delay to avoid rate limiting
         await new Promise(resolve => setTimeout(resolve, 1000));

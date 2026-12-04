@@ -1,5 +1,7 @@
+const mongoose = require('mongoose');
 const RefillRequest = require('../models/RefillRequest');
 const Prescription = require('../models/Prescription');
+const { emitRefillEvent } = require('../socket');
 
 // @desc    Get all refill requests (filtered by role)
 // @route   GET /api/refills
@@ -42,11 +44,25 @@ const createRefillRequest = async (req, res) => {
       });
     }
 
+    if (!prescriptionId || !mongoose.Types.ObjectId.isValid(prescriptionId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid prescriptionId is required'
+      });
+    }
+
     const prescription = await Prescription.findById(prescriptionId);
     if (!prescription) {
       return res.status(404).json({ 
         success: false, 
         message: 'Prescription not found' 
+      });
+    }
+
+    if (!prescription.isActive) {
+      return res.status(400).json({
+        success: false,
+        message: 'Prescription is inactive'
       });
     }
 
@@ -83,7 +99,14 @@ const createRefillRequest = async (req, res) => {
       notes: notes || ''
     });
 
-    res.status(201).json({ success: true, data: refillRequest });
+    const populated = await RefillRequest.findById(refillRequest._id)
+      .populate('prescriptionId', 'medications prescriptionNumber')
+      .populate('patientId', 'name email phone')
+      .populate('doctorId', 'name email');
+
+    emitRefillEvent('refill:requested', populated || refillRequest);
+
+    res.status(201).json({ success: true, data: populated || refillRequest });
   } catch (error) {
     console.error('❌ Create refill request error:', error);
     res.status(500).json({ success: false, message: 'Server Error' });
@@ -95,6 +118,10 @@ const createRefillRequest = async (req, res) => {
 // @access  Private (Doctors only)
 const approveRefill = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid refill request ID' });
+    }
+
     const refillRequest = await RefillRequest.findById(req.params.id)
       .populate('prescriptionId');
 
@@ -135,11 +162,18 @@ const approveRefill = async (req, res) => {
     refillRequest.reviewedBy = req.user._id;
     await refillRequest.save();
 
+    const populated = await RefillRequest.findById(refillRequest._id)
+      .populate('prescriptionId', 'medications prescriptionNumber')
+      .populate('patientId', 'name email phone')
+      .populate('doctorId', 'name email');
+
+    emitRefillEvent('refill:updated', populated || refillRequest);
+
     res.status(200).json({ 
       success: true, 
       message: 'Refill approved', 
       data: { 
-        refillRequest, 
+        refillRequest: populated || refillRequest, 
         refillsRemaining: prescription.refillsRemaining 
       }
     });
@@ -154,6 +188,10 @@ const approveRefill = async (req, res) => {
 // @access  Private (Doctors only)
 const denyRefill = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid refill request ID' });
+    }
+
     const { notes } = req.body;
     const refillRequest = await RefillRequest.findById(req.params.id);
 
@@ -184,10 +222,17 @@ const denyRefill = async (req, res) => {
     refillRequest.reviewedBy = req.user._id;
     await refillRequest.save();
 
+    const populated = await RefillRequest.findById(refillRequest._id)
+      .populate('prescriptionId', 'medications prescriptionNumber')
+      .populate('patientId', 'name email phone')
+      .populate('doctorId', 'name email');
+
+    emitRefillEvent('refill:updated', populated || refillRequest);
+
     res.status(200).json({ 
       success: true, 
       message: 'Refill denied', 
-      data: refillRequest 
+      data: populated || refillRequest 
     });
   } catch (error) {
     console.error('❌ Deny refill error:', error);

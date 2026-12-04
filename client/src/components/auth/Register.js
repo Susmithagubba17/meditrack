@@ -10,8 +10,6 @@ const Register = () => {
     email: '',
     password: '',
     phone: '',
-    role: 'patient',
-    specialty: 'General', // ✅ Added for doctors
     dob: '',
     allergies: ''
   });
@@ -27,16 +25,17 @@ const Register = () => {
     setError('');
     setLoading(true);
 
-    // Format data for API
+    // Public registration creates patient accounts only
     const apiData = {
       name: formData.name,
-      email: formData.email,
+      email: formData.email.trim(),
       password: formData.password,
-      role: formData.role,
+      role: 'patient',
       phone: formData.phone,
-      specialty: formData.specialty || 'General',
       dob: formData.dob || null,
-      allergies: formData.allergies ? formData.allergies.split(',').map(a => a.trim()) : []
+      allergies: formData.allergies
+        ? formData.allergies.split(',').map((a) => a.trim()).filter(Boolean)
+        : []
     };
 
     const result = await register(apiData);
@@ -111,75 +110,31 @@ const Register = () => {
           </div>
 
           <div style={styles.formGroup}>
-            <label style={styles.label}>Role *</label>
-            <select
-              name="role"
-              value={formData.role}
+            <label style={styles.label}>Date of Birth</label>
+            <input
+              type="date"
+              name="dob"
+              value={formData.dob}
               onChange={handleChange}
               style={styles.input}
-            >
-              <option value="patient">Patient</option>
-              <option value="doctor">Doctor</option>
-              <option value="receptionist">Receptionist</option>
-            </select>
+            />
           </div>
 
-          {/* ✅ Specialization Field - Only shows when Role is Doctor */}
-          {formData.role === 'doctor' && (
-            <div style={styles.formGroup}>
-              <label style={styles.label}>Specialization *</label>
-              <select
-                name="specialty"
-                value={formData.specialty}
-                onChange={handleChange}
-                required
-                style={styles.input}
-              >
-                <option value="General">General</option>
-                <option value="Cardiologist">Cardiologist</option>
-                <option value="Dermatologist">Dermatologist</option>
-                <option value="Pediatrician">Pediatrician</option>
-                <option value="Neurologist">Neurologist</option>
-                <option value="Orthopedic">Orthopedic</option>
-                <option value="Gynecologist">Gynecologist</option>
-                <option value="Ophthalmologist">Ophthalmologist</option>
-                <option value="Psychiatrist">Psychiatrist</option>
-                <option value="Radiologist">Radiologist</option>
-                <option value="Surgeon">Surgeon</option>
-                <option value="Urologist">Urologist</option>
-                <option value="ENT Specialist">ENT Specialist</option>
-              </select>
-            </div>
-          )}
+          <div style={styles.formGroup}>
+            <label style={styles.label}>Allergies (comma separated)</label>
+            <input
+              type="text"
+              name="allergies"
+              value={formData.allergies}
+              onChange={handleChange}
+              style={styles.input}
+              placeholder="e.g., Penicillin, Peanuts, Dust"
+            />
+          </div>
 
-          {/* ✅ Date of Birth - Only for Patients */}
-          {formData.role === 'patient' && (
-            <div style={styles.formGroup}>
-              <label style={styles.label}>Date of Birth</label>
-              <input
-                type="date"
-                name="dob"
-                value={formData.dob}
-                onChange={handleChange}
-                style={styles.input}
-              />
-            </div>
-          )}
-
-          {/* ✅ Allergies - Only for Patients */}
-          {formData.role === 'patient' && (
-            <div style={styles.formGroup}>
-              <label style={styles.label}>Allergies (comma separated)</label>
-              <input
-                type="text"
-                name="allergies"
-                value={formData.allergies}
-                onChange={handleChange}
-                style={styles.input}
-                placeholder="e.g., Penicillin, Peanuts, Dust"
-              />
-            </div>
-          )}
+          <p style={styles.staffNote}>
+            Patient registration only. Doctor and Receptionist accounts are created by clinic receptionists.
+          </p>
 
           <button type="submit" disabled={loading} style={styles.button}>
             {loading ? 'Creating Account...' : 'Create Account'}
@@ -267,6 +222,11 @@ const styles = {
     color: '#1a73e8',
     textDecoration: 'none',
     fontWeight: '600'
+  },
+  staffNote: {
+    fontSize: '12px',
+    color: '#666',
+    marginBottom: '12px'
   }
 };
 

@@ -1,6 +1,9 @@
+const mongoose = require('mongoose');
 const Appointment = require('../models/Appointment');
 const Prescription = require('../models/Prescription');
 const User = require('../models/User');
+
+const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
 // @desc    Export appointments as CSV
 // @route   GET /api/export/appointments
@@ -28,16 +31,16 @@ const exportAppointmentsCSV = async (req, res) => {
     // Add rows
     appointments.forEach(apt => {
       const date = new Date(apt.dateTime);
-      csv += `${date.toLocaleDateString()},`;
-      csv += `${date.toLocaleTimeString()},`;
-      csv += `"${apt.patientId?.name || 'N/A'}",`;
-      csv += `"${apt.patientId?.email || 'N/A'}",`;
-      csv += `"${apt.patientId?.phone || 'N/A'}",`;
-      csv += `"${apt.doctorId?.name || 'N/A'}",`;
-      csv += `"${apt.doctorId?.specialty || 'N/A'}",`;
-      csv += `${apt.status},`;
-      csv += `"${apt.reason || ''}",`;
-      csv += `"${apt.notes || ''}"\n`;
+      csv += `${csvCell(date.toLocaleDateString())},`;
+      csv += `${csvCell(date.toLocaleTimeString())},`;
+      csv += `${csvCell(apt.patientId?.name || 'N/A')},`;
+      csv += `${csvCell(apt.patientId?.email || 'N/A')},`;
+      csv += `${csvCell(apt.patientId?.phone || 'N/A')},`;
+      csv += `${csvCell(apt.doctorId?.name || 'N/A')},`;
+      csv += `${csvCell(apt.doctorId?.specialty || 'N/A')},`;
+      csv += `${csvCell(apt.status)},`;
+      csv += `${csvCell(apt.reason || '')},`;
+      csv += `${csvCell(apt.notes || '')}\n`;
     });
 
     // Set headers for file download
@@ -71,21 +74,21 @@ const exportPrescriptionsCSV = async (req, res) => {
     let csv = 'RX#,Patient,Patient Email,Patient Phone,Doctor,Doctor Specialty,Medication,Dosage,Frequency,Duration,Refills Remaining,Status,Date Prescribed,Notes\n';
     
     prescriptions.forEach(pres => {
-      pres.medications.forEach((med, index) => {
-        csv += `${pres.prescriptionNumber},`;
-        csv += `"${pres.patientId?.name || 'N/A'}",`;
-        csv += `"${pres.patientId?.email || 'N/A'}",`;
-        csv += `"${pres.patientId?.phone || 'N/A'}",`;
-        csv += `"${pres.doctorId?.name || 'N/A'}",`;
-        csv += `"${pres.doctorId?.specialty || 'N/A'}",`;
-        csv += `"${med.name || ''}",`;
-        csv += `"${med.dosage || ''}",`;
-        csv += `"${med.frequency || ''}",`;
-        csv += `"${med.duration || ''}",`;
+      pres.medications.forEach((med) => {
+        csv += `${csvCell(pres.prescriptionNumber)},`;
+        csv += `${csvCell(pres.patientId?.name || 'N/A')},`;
+        csv += `${csvCell(pres.patientId?.email || 'N/A')},`;
+        csv += `${csvCell(pres.patientId?.phone || 'N/A')},`;
+        csv += `${csvCell(pres.doctorId?.name || 'N/A')},`;
+        csv += `${csvCell(pres.doctorId?.specialty || 'N/A')},`;
+        csv += `${csvCell(med.name || '')},`;
+        csv += `${csvCell(med.dosage || '')},`;
+        csv += `${csvCell(med.frequency || '')},`;
+        csv += `${csvCell(med.duration || '')},`;
         csv += `${pres.refillsRemaining},`;
         csv += `${pres.isActive ? 'Active' : 'Inactive'},`;
-        csv += `${new Date(pres.createdAt).toLocaleDateString()},`;
-        csv += `"${pres.notes || ''}"\n`;
+        csv += `${csvCell(new Date(pres.createdAt).toLocaleDateString())},`;
+        csv += `${csvCell(pres.notes || '')}\n`;
       });
     });
 
@@ -110,13 +113,13 @@ const exportPatientsCSV = async (req, res) => {
     let csv = 'Name,Email,Phone,Date of Birth,Allergies,Medical History,Registered Date\n';
     
     patients.forEach(p => {
-      csv += `"${p.name || ''}",`;
-      csv += `"${p.email || ''}",`;
-      csv += `"${p.phone || ''}",`;
-      csv += `${p.dob ? new Date(p.dob).toLocaleDateString() : 'N/A'},`;
-      csv += `"${(p.allergies || []).join('; ')}",`;
-      csv += `"${p.medicalHistory || ''}",`;
-      csv += `${new Date(p.createdAt).toLocaleDateString()}\n`;
+      csv += `${csvCell(p.name || '')},`;
+      csv += `${csvCell(p.email || '')},`;
+      csv += `${csvCell(p.phone || '')},`;
+      csv += `${csvCell(p.dob ? new Date(p.dob).toLocaleDateString() : 'N/A')},`;
+      csv += `${csvCell((p.allergies || []).join('; '))},`;
+      csv += `${csvCell(p.medicalHistory || '')},`;
+      csv += `${csvCell(new Date(p.createdAt).toLocaleDateString())}\n`;
     });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -133,6 +136,10 @@ const exportPatientsCSV = async (req, res) => {
 // @access  Private
 const exportPrescriptionPDF = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid prescription ID' });
+    }
+
     const prescription = await Prescription.findById(req.params.id)
       .populate('patientId')
       .populate('doctorId');
@@ -142,10 +149,10 @@ const exportPrescriptionPDF = async (req, res) => {
     }
 
     // Authorization check
-    if (req.user.role === 'patient' && prescription.patientId._id.toString() !== req.user._id.toString()) {
+    if (req.user.role === 'patient' && prescription.patientId?._id?.toString() !== req.user._id.toString()) {
       return res.status(403).json({ success: false, message: 'Not authorized' });
     }
-    if (req.user.role === 'doctor' && prescription.doctorId._id.toString() !== req.user._id.toString()) {
+    if (req.user.role === 'doctor' && prescription.doctorId?._id?.toString() !== req.user._id.toString()) {
       return res.status(403).json({ success: false, message: 'Not authorized' });
     }
 

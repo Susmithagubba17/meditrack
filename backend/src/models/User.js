@@ -3,13 +3,15 @@ const mongoose = require('mongoose');
 const UserSchema = new mongoose.Schema({
   name: {
     type: String,
-    required: true
+    required: true,
+    trim: true
   },
   email: {
     type: String,
     required: true,
     unique: true,
-    lowercase: true
+    lowercase: true,
+    trim: true
   },
   password: {
     type: String,
@@ -22,7 +24,8 @@ const UserSchema = new mongoose.Schema({
   },
   phone: {
     type: String,
-    required: true
+    required: true,
+    trim: true
   },
   dob: Date,
   allergies: [String],
@@ -59,10 +62,19 @@ visitNotes: [{
     ref: 'Appointment'
   }
 }],
-bloodGroup: { type: String, default: 'Unknown' }
+resetPasswordToken: String,
+resetPasswordExpire: Date
 },
  {
-  timestamps: true
+  timestamps: true,
+  toJSON: {
+    transform: (doc, ret) => {
+      delete ret.password;
+      delete ret.resetPasswordToken;
+      delete ret.resetPasswordExpire;
+      return ret;
+    }
+  }
 });
 
 module.exports = mongoose.model('User', UserSchema);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../../api/axios';
 import { showToast } from '../common/ToastNotifications';
 
 const PaymentHistory = () => {
@@ -12,7 +12,7 @@ const PaymentHistory = () => {
 
   const fetchPaymentHistory = async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/payments/history');
+      const res = await api.get('/payments/history');
       setPayments(res.data.data || []);
     } catch (error) {
       console.error('Error fetching payment history:', error);
@@ -46,11 +46,20 @@ const PaymentHistory = () => {
               <span style={styles.amount}>${payment.amount?.toFixed(2) || '50.00'}</span>
             </div>
             <div style={styles.cardDetails}>
-              <div><strong>Date:</strong> {new Date(payment.paymentDate).toLocaleDateString()}</div>
-              <div><strong>Time:</strong> {new Date(payment.paymentDate).toLocaleTimeString()}</div>
+              <div><strong>Date:</strong> {payment.paymentDate ? new Date(payment.paymentDate).toLocaleDateString() : 'Pending Clinic Visit'}</div>
+              {payment.paymentDate && (
+                <div><strong>Time:</strong> {new Date(payment.paymentDate).toLocaleTimeString()}</div>
+              )}
               <div><strong>Method:</strong> {payment.paymentMethod?.toUpperCase() || 'Card'}</div>
               <div><strong>Payment ID:</strong> {payment.paymentId || 'N/A'}</div>
-              <div><strong>Status:</strong> <span style={styles.paid}>✅ Paid</span></div>
+              <div>
+                <strong>Status:</strong>{' '}
+                <span style={payment.paymentStatus === 'paid' ? styles.paid : { color: '#856404', fontWeight: '600' }}>
+                  {payment.paymentStatus === 'paid'
+                    ? (payment.isSimulated ? '✅ Paid (Simulated)' : '✅ Paid (Verified)')
+                    : '⏳ Pending (Pay at Clinic)'}
+                </span>
+              </div>
             </div>
             <div style={styles.appointmentInfo}>
               <strong>Appointment:</strong> {new Date(payment.dateTime).toLocaleDateString()} at {new Date(payment.dateTime).toLocaleTimeString()}

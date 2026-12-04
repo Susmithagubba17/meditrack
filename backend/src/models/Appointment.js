@@ -57,6 +57,20 @@ const AppointmentSchema = new mongoose.Schema({
   },
   paymentDate: {
     type: Date
+  },
+  isSimulated: {
+    type: Boolean,
+    default: true
+  },
+  paymentVerificationStatus: {
+    type: String,
+    enum: ['unverified', 'pay_at_clinic', 'simulated_verified', 'gateway_verified'],
+    default: 'unverified'
+  },
+  paymentDetails: {
+    cardLast4: String,
+    gateway: String,
+    transactionRef: String
   }
 }, {
   timestamps: true

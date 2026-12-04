@@ -9,16 +9,14 @@ const {
 const { protect } = require('../middleware/auth');
 const { authorize } = require('../middleware/roleCheck');
 
-// All routes require authentication and doctor role
 router.use(protect);
-router.use(authorize('doctor'));
 
-// Medical History
-router.get('/:id/medical-history', getMedicalHistory);
-router.put('/:id/medical-history', updateMedicalHistory);
+// Doctors, receptionists, or the patient themselves (enforced in controller)
+router.get('/:id/medical-history', authorize('doctor', 'receptionist', 'patient'), getMedicalHistory);
+router.get('/:id/visit-notes', authorize('doctor', 'patient'), getVisitNotes);
 
-// Visit Notes
-router.get('/:id/visit-notes', getVisitNotes);
-router.post('/:id/visit-notes', addVisitNote);
+// Doctor-only mutations
+router.put('/:id/medical-history', authorize('doctor'), updateMedicalHistory);
+router.post('/:id/visit-notes', authorize('doctor'), addVisitNote);
 
 module.exports = router;

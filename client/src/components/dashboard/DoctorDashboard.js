@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import React, { useState, useEffect, useCallback } from 'react';
+import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 import VideoCall from '../video/VideoCall';
 import RefillRequests from '../refills/RefillRequests';
 import ExportButton from '../common/ExportButton';
@@ -9,6 +10,7 @@ import { showToast } from '../common/ToastNotifications';
 
 const DoctorDashboard = () => {
   const { user } = useAuth();
+  const { socket } = useSocket();
   const [appointments, setAppointments] = useState([]);
   const [patients, setPatients] = useState([]);
   const [prescriptions, setPrescriptions] = useState([]);
@@ -24,52 +26,60 @@ const DoctorDashboard = () => {
     refillsRemaining: 0
   });
 
-  useEffect(() => {
-    fetchAppointments();
-    fetchPatients();
-    fetchPrescriptions();
-  }, []);
-
   // Fetch all appointments for this doctor
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/appointments');
-      setAppointments(res.data.data);
+      const res = await api.get('/appointments');
+      setAppointments(res.data.data || []);
     } catch (error) {
       console.error('Error fetching appointments:', error);
       showToast.error('Failed to load appointments');
     }
     setLoading(false);
-  };
+  }, []);
 
   // Fetch all patients
-  const fetchPatients = async () => {
+  const fetchPatients = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/users/patients');
+      const res = await api.get('/users/patients');
       setPatients(res.data.data || []);
     } catch (error) {
       console.error('Error fetching patients:', error);
-      if (appointments.length > 0) {
-        const uniquePatients = appointments
-          .filter(apt => apt.patientId)
-          .map(apt => apt.patientId)
-          .filter((patient, index, self) => 
-            patient && self.findIndex(p => p._id === patient._id) === index
-          );
-        setPatients(uniquePatients);
-      }
     }
-  };
+  }, []);
 
   // Fetch all prescriptions for this doctor
-  const fetchPrescriptions = async () => {
+  const fetchPrescriptions = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/prescriptions');
+      const res = await api.get('/prescriptions');
       setPrescriptions(res.data.data || []);
     } catch (error) {
       console.error('Error fetching prescriptions:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchAppointments();
+    fetchPatients();
+    fetchPrescriptions();
+  }, [fetchAppointments, fetchPatients, fetchPrescriptions]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleNewAppointment = () => {
+      showToast.success('📅 New appointment scheduled');
+      fetchAppointments();
+    };
+    const handleUpdatedAppointment = () => {
+      fetchAppointments();
+    };
+    socket.on('appointment:created', handleNewAppointment);
+    socket.on('appointment:updated', handleUpdatedAppointment);
+    return () => {
+      socket.off('appointment:created', handleNewAppointment);
+      socket.off('appointment:updated', handleUpdatedAppointment);
+    };
+  }, [socket, fetchAppointments]);
 
   // Handle viewing patient history
   const handleViewHistory = (patientId) => {
@@ -121,19 +131,23 @@ const DoctorDashboard = () => {
       }
 
       const loadingToast = showToast.loading('Creating prescription...');
-      
-      await axios.post('http://localhost:5000/api/prescriptions', formData);
-      
-      showToast.dismiss(loadingToast);
-      setFormData({
-        patientId: '',
-        medications: [{ name: '', dosage: '', frequency: '', duration: '' }],
-        notes: '',
-        refillsRemaining: 0
-      });
-      setShowPrescriptionForm(false);
-      showToast.success('✅ Prescription created successfully!');
-      fetchPrescriptions();
+      try {
+        await api.post('/prescriptions', formData);
+
+        showToast.dismiss(loadingToast);
+        setFormData({
+          patientId: '',
+          medications: [{ name: '', dosage: '', frequency: '', duration: '' }],
+          notes: '',
+          refillsRemaining: 0
+        });
+        setShowPrescriptionForm(false);
+        showToast.success('✅ Prescription created successfully!');
+        fetchPrescriptions();
+      } catch (postError) {
+        showToast.dismiss(loadingToast);
+        throw postError;
+      }
     } catch (error) {
       console.error('Error creating prescription:', error);
       showToast.error(error.response?.data?.message || 'Failed to create prescription.');
@@ -144,7 +158,7 @@ const DoctorDashboard = () => {
   // Check-in patient
   const handleCheckIn = async (id) => {
     try {
-      await axios.put(`http://localhost:5000/api/appointments/${id}`, {
+      await api.put(`/appointments/${id}`, {
         status: 'arrived'
       });
       fetchAppointments();
@@ -158,7 +172,7 @@ const DoctorDashboard = () => {
   // Start appointment
   const handleStartAppointment = async (id) => {
     try {
-      await axios.put(`http://localhost:5000/api/appointments/${id}`, {
+      await api.put(`/appointments/${id}`, {
         status: 'in-progress'
       });
       fetchAppointments();
@@ -172,7 +186,7 @@ const DoctorDashboard = () => {
   // Complete appointment
   const handleCompleteAppointment = async (id) => {
     try {
-      await axios.put(`http://localhost:5000/api/appointments/${id}`, {
+      await api.put(`/appointments/${id}`, {
         status: 'completed'
       });
       fetchAppointments();
@@ -185,11 +199,10 @@ const DoctorDashboard = () => {
 
   // Download Prescription PDF
   const downloadPrescriptionPDF = async (prescriptionId) => {
+    const loadingToast = showToast.loading('Generating PDF...');
     try {
-      const loadingToast = showToast.loading('Generating PDF...');
-      
-      const response = await axios.get(
-        `http://localhost:5000/api/export/prescription/${prescriptionId}/pdf`,
+      const response = await api.get(
+        `/export/prescription/${prescriptionId}/pdf`,
         { responseType: 'blob' }
       );
       
@@ -205,6 +218,7 @@ const DoctorDashboard = () => {
       
       showToast.success('📄 Prescription PDF downloaded!');
     } catch (error) {
+      showToast.dismiss(loadingToast);
       console.error('PDF download error:', error);
       showToast.error('Failed to download PDF');
     }

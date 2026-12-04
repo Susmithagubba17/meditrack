@@ -54,6 +54,11 @@ const Login = () => {
               style={styles.input}
               placeholder="Enter your password"
             />
+            <div style={styles.forgotLinkWrap}>
+              <Link to="/forgot-password" style={styles.linkText}>
+                Forgot Password?
+              </Link>
+            </div>
           </div>
           <button type="submit" disabled={loading} style={styles.button}>
             {loading ? 'Signing in...' : 'Sign In'}
@@ -136,6 +141,11 @@ const styles = {
     textAlign: 'center',
     marginTop: '20px',
     color: '#666'
+  },
+  forgotLinkWrap: {
+    textAlign: 'right',
+    marginTop: '8px',
+    fontSize: '14px'
   },
   linkText: {
     color: '#1a73e8',

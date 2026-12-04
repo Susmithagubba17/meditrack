@@ -1,17 +1,25 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import axios from 'axios';
+import api from '../api/axios';
 
 const AuthContext = createContext();
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [token, setToken] = useState(localStorage.getItem('token'));
+  const [token, setToken] = useState(() => {
+    const savedToken = localStorage.getItem('token');
+    if (savedToken) {
+      axios.defaults.headers.common['Authorization'] = `Bearer ${savedToken}`;
+    }
+    return savedToken;
+  });
 
   useEffect(() => {
     if (token) {
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+    } else {
+      delete axios.defaults.headers.common['Authorization'];
     }
   }, [token]);
 
@@ -23,13 +31,16 @@ export const AuthProvider = ({ children }) => {
       }
 
       try {
-        const res = await axios.get(`${API_URL}/auth/me`);
+        const res = await api.get('/auth/me');
         setUser(res.data.data);
       } catch (error) {
         console.error('Error loading user:', error);
-        localStorage.removeItem('token');
-        setToken(null);
-        delete axios.defaults.headers.common['Authorization'];
+        if (error.response?.status === 401) {
+          localStorage.removeItem('token');
+          setToken(null);
+          setUser(null);
+          delete axios.defaults.headers.common['Authorization'];
+        }
       }
       setLoading(false);
     };
@@ -39,38 +50,80 @@ export const AuthProvider = ({ children }) => {
 
   const register = async (userData) => {
     try {
-      const res = await axios.post(`${API_URL}/auth/register`, userData);
-      const { token, ...userDataWithoutToken } = res.data.data;
-      
-      localStorage.setItem('token', token);
-      setToken(token);
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+      const payload = {
+        ...userData,
+        role: 'patient',
+        email: typeof userData.email === 'string' ? userData.email.trim().toLowerCase() : userData.email
+      };
+      const res = await api.post('/auth/register', payload);
+      const { token: newToken, ...userDataWithoutToken } = res.data.data;
+
+      localStorage.setItem('token', newToken);
+      setToken(newToken);
+      axios.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
       setUser(userDataWithoutToken);
-      
+
       return { success: true };
     } catch (error) {
-      return { 
-        success: false, 
-        message: error.response?.data?.message || 'Registration failed' 
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Registration failed'
       };
     }
   };
 
   const login = async (email, password) => {
     try {
-      const res = await axios.post(`${API_URL}/auth/login`, { email, password });
-      const { token, ...userDataWithoutToken } = res.data.data;
-      
-      localStorage.setItem('token', token);
-      setToken(token);
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+      const res = await api.post('/auth/login', {
+        email: typeof email === 'string' ? email.trim().toLowerCase() : email,
+        password
+      });
+      const { token: newToken, ...userDataWithoutToken } = res.data.data;
+
+      localStorage.setItem('token', newToken);
+      setToken(newToken);
+      axios.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
       setUser(userDataWithoutToken);
-      
+
       return { success: true };
     } catch (error) {
-      return { 
-        success: false, 
-        message: error.response?.data?.message || 'Login failed' 
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Login failed'
+      };
+    }
+  };
+
+  const forgotPassword = async (email) => {
+    try {
+      const res = await api.post('/auth/forgot-password', {
+        email: typeof email === 'string' ? email.trim().toLowerCase() : email
+      });
+      return {
+        success: true,
+        message: res.data.message,
+        emailSent: res.data.emailSent,
+        resetToken: res.data.resetToken
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Failed to process forgot password request'
+      };
+    }
+  };
+
+  const resetPassword = async (resetToken, password) => {
+    try {
+      const res = await api.post(`/auth/reset-password/${resetToken}`, { password });
+      return {
+        success: true,
+        message: res.data.message || 'Password reset successful'
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Failed to reset password'
       };
     }
   };
@@ -84,10 +137,13 @@ export const AuthProvider = ({ children }) => {
 
   const value = {
     user,
+    token,
     setUser,
     loading,
     register,
     login,
+    forgotPassword,
+    resetPassword,
     logout,
     isAuthenticated: !!user
   };

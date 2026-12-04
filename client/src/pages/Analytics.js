@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-import { useAuth } from '../context/AuthContext';
+import React, { useState, useEffect, useCallback } from 'react';
+import api from '../api/axios';
+import { useSocket } from '../context/SocketContext';
+// ✅ Removed unused imports - LineChart, Line, user
 import {
   BarChart,
   Bar,
@@ -13,32 +14,40 @@ import {
   PieChart,
   Pie,
   Cell,
-  LineChart,
-  Line,
   AreaChart,
   Area
 } from 'recharts';
 
 const Analytics = () => {
-  const { user } = useAuth();
+  const { socket } = useSocket();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/appointments');
-      setAppointments(res.data.data);
+      const res = await api.get('/appointments');
+      setAppointments(res.data.data || []);
     } catch (error) {
       console.error('Error fetching data:', error);
     }
     setLoading(false);
-  };
+  }, []);
 
-  // Prepare data for charts
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleRefresh = () => fetchData();
+    socket.on('appointment:created', handleRefresh);
+    socket.on('appointment:updated', handleRefresh);
+    return () => {
+      socket.off('appointment:created', handleRefresh);
+      socket.off('appointment:updated', handleRefresh);
+    };
+  }, [socket, fetchData]);
+
   const getStatusData = () => {
     const statuses = ['scheduled', 'arrived', 'in-progress', 'completed', 'cancelled'];
     return statuses.map(status => ({
@@ -86,7 +95,6 @@ const Analytics = () => {
       <h2 style={styles.title}>📊 Analytics Dashboard</h2>
       <p style={styles.subtitle}>Overview of your clinic's performance</p>
 
-      {/* Stats Cards */}
       <div style={styles.statsGrid}>
         <div style={styles.statCard}>
           <div style={styles.statNumber}>{appointments.length}</div>
@@ -112,9 +120,7 @@ const Analytics = () => {
         </div>
       </div>
 
-      {/* Charts Grid */}
       <div style={styles.chartsGrid}>
-        {/* Status Pie Chart */}
         <div style={styles.chartCard}>
           <h4 style={styles.chartTitle}>Appointment Status</h4>
           <ResponsiveContainer width="100%" height={300}>
@@ -139,7 +145,6 @@ const Analytics = () => {
           </ResponsiveContainer>
         </div>
 
-        {/* Monthly Bar Chart */}
         <div style={styles.chartCard}>
           <h4 style={styles.chartTitle}>Monthly Appointments</h4>
           <ResponsiveContainer width="100%" height={300}>
@@ -154,7 +159,6 @@ const Analytics = () => {
           </ResponsiveContainer>
         </div>
 
-        {/* Doctor Workload */}
         <div style={styles.chartCard}>
           <h4 style={styles.chartTitle}>Doctor Workload</h4>
           <ResponsiveContainer width="100%" height={300}>
@@ -169,7 +173,6 @@ const Analytics = () => {
           </ResponsiveContainer>
         </div>
 
-        {/* Trends Area Chart */}
         <div style={styles.chartCard}>
           <h4 style={styles.chartTitle}>Appointment Trends</h4>
           <ResponsiveContainer width="100%" height={300}>
@@ -189,63 +192,17 @@ const Analytics = () => {
 };
 
 const styles = {
-  container: {
-    padding: '20px',
-    maxWidth: '1400px',
-    margin: '0 auto'
-  },
-  title: {
-    fontSize: '28px',
-    margin: 0,
-    color: '#333'
-  },
-  subtitle: {
-    color: '#666',
-    margin: '5px 0 20px 0'
-  },
-  loading: {
-    textAlign: 'center',
-    padding: '40px',
-    color: '#666'
-  },
-  statsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-    gap: '20px',
-    marginBottom: '30px'
-  },
-  statCard: {
-    background: 'white',
-    padding: '20px',
-    borderRadius: '8px',
-    boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-    textAlign: 'center',
-    borderBottom: '3px solid #1a73e8'
-  },
-  statNumber: {
-    fontSize: '32px',
-    fontWeight: 'bold',
-    color: '#1a73e8'
-  },
-  statLabel: {
-    color: '#666',
-    marginTop: '5px'
-  },
-  chartsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(500px, 1fr))',
-    gap: '20px'
-  },
-  chartCard: {
-    background: 'white',
-    padding: '20px',
-    borderRadius: '8px',
-    boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-  },
-  chartTitle: {
-    margin: '0 0 15px 0',
-    color: '#333'
-  }
+  container: { padding: '20px', maxWidth: '1400px', margin: '0 auto' },
+  title: { fontSize: '28px', margin: 0, color: '#333' },
+  subtitle: { color: '#666', margin: '5px 0 20px 0' },
+  loading: { textAlign: 'center', padding: '40px', color: '#666' },
+  statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '20px', marginBottom: '30px' },
+  statCard: { background: 'white', padding: '20px', borderRadius: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.1)', textAlign: 'center', borderBottom: '3px solid #1a73e8' },
+  statNumber: { fontSize: '32px', fontWeight: 'bold', color: '#1a73e8' },
+  statLabel: { color: '#666', marginTop: '5px' },
+  chartsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(500px, 1fr))', gap: '20px' },
+  chartCard: { background: 'white', padding: '20px', borderRadius: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' },
+  chartTitle: { margin: '0 0 15px 0', color: '#333' }
 };
 
 export default Analytics;

@@ -1,29 +1,41 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
-import axios from 'axios';
-import { useAuth } from '../../context/AuthContext';
+import api from '../../api/axios';
+import { useSocket } from '../../context/SocketContext';
 
 const CalendarView = () => {
-  const { user } = useAuth();
+  const { socket } = useSocket();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selectedEvent, setSelectedEvent] = useState(null);
 
-  useEffect(() => {
-    fetchAppointments();
-  }, []);
-
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/appointments');
-      setAppointments(res.data.data);
+      const res = await api.get('/appointments');
+      setAppointments(res.data.data || []);
     } catch (error) {
       console.error('Error fetching appointments:', error);
     }
     setLoading(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchAppointments();
+  }, [fetchAppointments]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleRefresh = () => fetchAppointments();
+    socket.on('appointment:created', handleRefresh);
+    socket.on('appointment:updated', handleRefresh);
+    return () => {
+      socket.off('appointment:created', handleRefresh);
+      socket.off('appointment:updated', handleRefresh);
+    };
+  }, [socket, fetchAppointments]);
 
   // Convert appointments to calendar events
   const getEvents = () => {
@@ -56,13 +68,14 @@ const CalendarView = () => {
 
   const handleEventClick = (clickInfo) => {
     const { status, doctor, patient, reason } = clickInfo.event.extendedProps;
-    alert(
-      `📋 Appointment Details\n\n` +
-      `👤 Patient: ${patient}\n` +
-      `👨‍⚕️ Doctor: ${doctor}\n` +
-      `📝 Reason: ${reason}\n` +
-      `📊 Status: ${status}`
-    );
+    setSelectedEvent({
+      title: clickInfo.event.title,
+      start: clickInfo.event.start,
+      status,
+      doctor,
+      patient,
+      reason
+    });
   };
 
   if (loading) {
@@ -72,6 +85,23 @@ const CalendarView = () => {
   return (
     <div style={styles.container}>
       <h3 style={styles.title}>📅 Appointment Calendar</h3>
+      {selectedEvent && (
+        <div style={styles.legend}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong>📋 Appointment Details</strong>
+            <button
+              onClick={() => setSelectedEvent(null)}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '16px' }}
+            >
+              ✖
+            </button>
+          </div>
+          <p style={{ margin: '6px 0 2px 0' }}><strong>👤 Patient:</strong> {selectedEvent.patient}</p>
+          <p style={{ margin: '2px 0' }}><strong>👨‍⚕️ Doctor:</strong> {selectedEvent.doctor}</p>
+          <p style={{ margin: '2px 0' }}><strong>📝 Reason:</strong> {selectedEvent.reason}</p>
+          <p style={{ margin: '2px 0' }}><strong>📊 Status:</strong> {selectedEvent.status}</p>
+        </div>
+      )}
       <div style={styles.calendarWrapper}>
         <FullCalendar
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}

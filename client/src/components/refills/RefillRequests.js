@@ -1,32 +1,50 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-// ✅ Removed useAuth since user is not used
+import React, { useState, useEffect, useCallback } from 'react';
+import api from '../../api/axios';
+import { useSocket } from '../../context/SocketContext';
 import { showToast } from '../common/ToastNotifications';
 
 const RefillRequests = () => {
+  const { socket } = useSocket();
   const [refillRequests, setRefillRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState(null);
 
-  useEffect(() => {
-    fetchRefillRequests();
-  }, []);
-
-  const fetchRefillRequests = async () => {
+  const fetchRefillRequests = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/refills');
+      const res = await api.get('/refills');
       setRefillRequests(res.data.data || []);
     } catch (error) {
       console.error('Error fetching refill requests:', error);
       showToast.error('Failed to load refill requests');
     }
     setLoading(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchRefillRequests();
+  }, [fetchRefillRequests]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleRefillRequested = () => {
+      showToast.success('💊 New prescription refill request received');
+      fetchRefillRequests();
+    };
+    const handleRefillUpdated = () => {
+      fetchRefillRequests();
+    };
+    socket.on('refill:requested', handleRefillRequested);
+    socket.on('refill:updated', handleRefillUpdated);
+    return () => {
+      socket.off('refill:requested', handleRefillRequested);
+      socket.off('refill:updated', handleRefillUpdated);
+    };
+  }, [socket, fetchRefillRequests]);
 
   const handleApprove = async (id) => {
     setProcessingId(id);
     try {
-      await axios.put(`http://localhost:5000/api/refills/${id}/approve`);
+      await api.put(`/refills/${id}/approve`);
       showToast.success('✅ Refill request approved!');
       fetchRefillRequests();
     } catch (error) {
@@ -37,12 +55,12 @@ const RefillRequests = () => {
   };
 
   const handleDeny = async (id) => {
-    const reason = prompt('Please provide a reason for denying this refill:');
+    const reason = window.prompt('Please provide a reason for denying this refill:');
     if (reason === null) return;
     
     setProcessingId(id);
     try {
-      await axios.put(`http://localhost:5000/api/refills/${id}/deny`, { notes: reason });
+      await api.put(`/refills/${id}/deny`, { notes: reason });
       showToast.success('❌ Refill request denied');
       fetchRefillRequests();
     } catch (error) {

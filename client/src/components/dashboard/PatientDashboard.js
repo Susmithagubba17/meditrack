@@ -1,16 +1,21 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import React, { useState, useEffect, useCallback } from 'react';
+import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 import VideoCall from '../video/VideoCall';
 import PaymentModal from '../payments/PaymentModal';
+import PatientMedicalHistory from '../patients/PatientMedicalHistory';
 import { showToast } from '../common/ToastNotifications';
 
 const PatientDashboard = () => {
   const { user } = useAuth();
+  const { socket } = useSocket();
   const [appointments, setAppointments] = useState([]);
   const [doctors, setDoctors] = useState([]);
+  const [prescriptions, setPrescriptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showBookForm, setShowBookForm] = useState(false);
+  const [showMedicalHistory, setShowMedicalHistory] = useState(false);
   const [selectedAppointment, setSelectedAppointment] = useState(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [formData, setFormData] = useState({
@@ -19,48 +24,81 @@ const PatientDashboard = () => {
     reason: ''
   });
 
-  useEffect(() => {
-    fetchAppointments();
-    fetchDoctors();
-  }, []);
-
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/appointments');
-      setAppointments(res.data.data);
+      const res = await api.get('/appointments');
+      setAppointments(res.data.data || []);
     } catch (error) {
       console.error('Error fetching appointments:', error);
       showToast.error('Failed to load appointments');
     }
     setLoading(false);
-  };
+  }, []);
 
-  const fetchDoctors = async () => {
+  const fetchDoctors = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/users/doctors');
-      setDoctors(res.data.data);
+      const res = await api.get('/users/doctors');
+      setDoctors(res.data.data || []);
     } catch (error) {
       console.error('Error fetching doctors:', error);
     }
-  };
+  }, []);
+
+  const fetchPrescriptions = useCallback(async () => {
+    try {
+      const res = await api.get('/prescriptions');
+      setPrescriptions(res.data.data || []);
+    } catch (error) {
+      console.error('Error fetching prescriptions:', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAppointments();
+    fetchDoctors();
+    fetchPrescriptions();
+  }, [fetchAppointments, fetchDoctors, fetchPrescriptions]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleAppointmentUpdate = (updated) => {
+      showToast.success(`📅 Appointment status updated: ${updated.status}`);
+      fetchAppointments();
+    };
+    const handleAppointmentCreated = () => {
+      fetchAppointments();
+    };
+    const handleRefillUpdated = (updated) => {
+      showToast.success(`💊 Refill request ${updated.status}`);
+      fetchPrescriptions();
+    };
+    socket.on('appointment:updated', handleAppointmentUpdate);
+    socket.on('appointment:created', handleAppointmentCreated);
+    socket.on('refill:updated', handleRefillUpdated);
+    return () => {
+      socket.off('appointment:updated', handleAppointmentUpdate);
+      socket.off('appointment:created', handleAppointmentCreated);
+      socket.off('refill:updated', handleRefillUpdated);
+    };
+  }, [socket, fetchAppointments, fetchPrescriptions]);
 
   const handleBookAppointment = async (e) => {
     e.preventDefault();
+    const loadingToast = showToast.loading('Booking appointment...');
     try {
-      const loadingToast = showToast.loading('Booking appointment...');
-      
-      const response = await axios.post('http://localhost:5000/api/appointments', {
+      await api.post('/appointments', {
         doctorId: formData.doctorId,
         dateTime: new Date(formData.dateTime).toISOString(),
         reason: formData.reason
       });
-      
+
       showToast.dismiss(loadingToast);
       setShowBookForm(false);
       setFormData({ doctorId: '', dateTime: '', reason: '' });
       fetchAppointments();
       showToast.success('✅ Appointment booked successfully!');
     } catch (error) {
+      showToast.dismiss(loadingToast);
       showToast.error(error.response?.data?.message || 'Failed to book appointment');
     }
   };
@@ -68,7 +106,7 @@ const PatientDashboard = () => {
   const handleCancelAppointment = async (id) => {
     if (window.confirm('Are you sure you want to cancel this appointment?')) {
       try {
-        await axios.delete(`http://localhost:5000/api/appointments/${id}`);
+        await api.delete(`/appointments/${id}`);
         fetchAppointments();
         showToast.success('✅ Appointment cancelled!');
       } catch (error) {
@@ -78,14 +116,34 @@ const PatientDashboard = () => {
     }
   };
 
+  const downloadPrescriptionPDF = async (prescriptionId, prescriptionNumber) => {
+    const loadingToast = showToast.loading('Generating PDF...');
+    try {
+      const response = await api.get(`/export/prescription/${prescriptionId}/pdf`, {
+        responseType: 'blob'
+      });
+      showToast.dismiss(loadingToast);
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `prescription_${prescriptionNumber || prescriptionId}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showToast.success('📄 Prescription PDF downloaded!');
+    } catch (error) {
+      showToast.dismiss(loadingToast);
+      showToast.error('Failed to download PDF');
+    }
+  };
+
   const handlePayment = (appointment) => {
     setSelectedAppointment(appointment);
     setShowPaymentModal(true);
   };
 
-  const handlePaymentSuccess = (data) => {
-    fetchAppointments(); // Refresh to update payment status
-    showToast.success('✅ Payment successful! Appointment confirmed.');
+  const handlePaymentSuccess = () => {
+    fetchAppointments();
   };
 
   const stats = {
@@ -106,12 +164,20 @@ const PatientDashboard = () => {
           <h2 style={styles.title}>Welcome, {user?.name} 👋</h2>
           <p style={styles.subtitle}>Patient Dashboard</p>
         </div>
-        <button 
-          onClick={() => setShowBookForm(!showBookForm)} 
-          style={styles.bookBtn}
-        >
-          {showBookForm ? '✖ Cancel' : '+ Book Appointment'}
-        </button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            onClick={() => setShowMedicalHistory(true)}
+            style={{ ...styles.bookBtn, background: '#17a2b8' }}
+          >
+            📋 My Medical History
+          </button>
+          <button 
+            onClick={() => setShowBookForm(!showBookForm)} 
+            style={styles.bookBtn}
+          >
+            {showBookForm ? '✖ Cancel' : '+ Book Appointment'}
+          </button>
+        </div>
       </div>
 
       {/* Stats Cards */}
@@ -233,9 +299,13 @@ const PatientDashboard = () => {
                   color: apt.paymentStatus === 'paid' ? '#28a745' : '#dc3545',
                   fontWeight: '600'
                 }}>
-                  {apt.paymentStatus === 'paid' ? '✅ Paid' : '⏳ Pending'}
+                  {apt.paymentStatus === 'paid'
+                    ? (apt.isSimulated ? '✅ Paid (Simulated)' : '✅ Paid')
+                    : apt.paymentVerificationStatus === 'pay_at_clinic'
+                      ? '⏳ Pay at Clinic'
+                      : '⏳ Pending'}
                 </span>
-                {apt.paymentMethod && apt.paymentStatus === 'paid' && (
+                {apt.paymentMethod && (apt.paymentStatus === 'paid' || apt.paymentVerificationStatus === 'pay_at_clinic') && (
                   <span style={styles.paymentMethodBadge}>
                     ({apt.paymentMethod.toUpperCase()})
                   </span>
@@ -281,6 +351,40 @@ const PatientDashboard = () => {
         </div>
       )}
 
+      {/* Active Prescriptions Section */}
+      <h3 style={{ ...styles.sectionTitle, marginTop: '30px' }}>💊 Your Prescriptions</h3>
+      {prescriptions.length === 0 ? (
+        <p style={styles.emptyState}>No active prescriptions found.</p>
+      ) : (
+        <div style={styles.appointmentGrid}>
+          {prescriptions.map((pres) => (
+            <div key={pres._id} style={{ ...styles.appointmentCard, borderLeft: '4px solid #6f42c1' }}>
+              <div style={styles.cardHeader}>
+                <span style={styles.doctorName}>💊 {pres.medications[0]?.name || 'Prescription'}</span>
+                <span style={{ ...styles.statusBadge, backgroundColor: '#ede9fe', color: '#5b21b6' }}>
+                  {pres.prescriptionNumber}
+                </span>
+              </div>
+              <div style={styles.cardDetail}>
+                <strong>👨‍⚕️ Doctor:</strong> {pres.doctorId?.name || 'N/A'}
+              </div>
+              <div style={styles.cardDetail}>
+                <strong>Dosage:</strong> {pres.medications[0]?.dosage} ({pres.medications[0]?.frequency})
+              </div>
+              <div style={styles.cardDetail}>
+                <strong>Refills Left:</strong> {pres.refillsRemaining}
+              </div>
+              <button
+                onClick={() => downloadPrescriptionPDF(pres._id, pres.prescriptionNumber)}
+                style={{ ...styles.payBtn, background: '#dc3545' }}
+              >
+                📄 Download Prescription PDF
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Payment Modal */}
       {showPaymentModal && selectedAppointment && (
         <PaymentModal
@@ -290,6 +394,14 @@ const PatientDashboard = () => {
           dateTime={selectedAppointment.dateTime}
           onClose={() => setShowPaymentModal(false)}
           onSuccess={handlePaymentSuccess}
+        />
+      )}
+
+      {/* Patient Medical History Modal (Read-only for patient) */}
+      {showMedicalHistory && user?._id && (
+        <PatientMedicalHistory
+          patientId={user._id}
+          onClose={() => setShowMedicalHistory(false)}
         />
       )}
     </div>

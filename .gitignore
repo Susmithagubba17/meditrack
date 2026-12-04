@@ -55,8 +55,11 @@ jspm_packages/
 
 # dotenv environment variables file
 .env
-.env.test
-.env.production
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+!.env.example
 
 # parcel-bundler cache
 .cache
@@ -219,6 +222,7 @@ backend/yarn-error.log*
 # Backend temporary files
 backend/tmp/
 backend/temp/
+backend/src/temp/
 backend/uploads/
 backend/data/
 backend/mongodb/
@@ -229,6 +233,11 @@ backend/mongodb/
 # ============================================
 
 # Frontend environment variables
+client/.env
+client/.env.local
+client/.env.development
+client/.env.production
+client/.env.test
 frontend/.env
 frontend/.env.local
 frontend/.env.development
@@ -236,31 +245,38 @@ frontend/.env.production
 frontend/.env.test
 
 # Frontend dependencies
+client/node_modules/
 frontend/node_modules/
 frontend/package-lock.json
 frontend/yarn.lock
 
 # Frontend build outputs
+client/build/
+client/dist/
 frontend/build/
 frontend/dist/
 frontend/.next/
 frontend/out/
 
 # Frontend cache
+client/.cache/
 frontend/.cache/
 frontend/.parcel-cache/
 
 # Testing
+client/coverage/
 frontend/coverage/
 frontend/.jest/
 frontend/__snapshots__/
 
 # Misc
+client/.eslintcache
 frontend/.eslintcache
 frontend/.prettiercache
 frontend/.stylelintcache
 
 # Vercel
+client/.vercel
 frontend/.vercel
 
 
@@ -295,7 +311,6 @@ data/
 
 # Vercel
 .vercel
-vercel.json
 
 # Render
 .render

@@ -1,9 +1,11 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 
 const Navbar = () => {
   const { user, logout } = useAuth();
+  const { connected } = useSocket();
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -21,12 +23,26 @@ const Navbar = () => {
           {user ? (
             <>
               <Link to="/dashboard" style={styles.link}>Dashboard</Link>
-              <Link to="/calendar" style={styles.link}>📅 Calendar</Link>  {/* ✅ NEW */}
-            
-<Link to="/refills" style={styles.link}>💊 Refills</Link>
-              <Link to="/analytics" style={styles.link}>📊 Analytics</Link>  {/* ✅ NEW */}
+              <Link to="/calendar" style={styles.link}>📅 Calendar</Link>
+              {user.role === 'patient' && (
+                <>
+                  <Link to="/refills" style={styles.link}>💊 Refills</Link>
+                  <Link to="/payments" style={styles.link}>💳 Payments</Link>
+                </>
+              )}
+              <Link to="/analytics" style={styles.link}>📊 Analytics</Link>
               <Link to="/profile" style={styles.link}>👤 Profile</Link>
               <div style={styles.userInfo}>
+                <span
+                  title={connected ? 'Real-time updates active' : 'Real-time updates reconnecting'}
+                  style={{
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '50%',
+                    backgroundColor: connected ? '#4ade80' : '#fbbf24',
+                    display: 'inline-block'
+                  }}
+                />
                 <span style={styles.userName}>{user.name}</span>
                 <span style={styles.userRole}>({user.role})</span>
               </div>
@@ -38,7 +54,6 @@ const Navbar = () => {
             <>
               <Link to="/login" style={styles.link}>Login</Link>
               <Link to="/register" style={styles.link}>Register</Link>
-              <Link to="/payments" style={styles.link}>💳 Payments</Link>
             </>
           )}
         </div>

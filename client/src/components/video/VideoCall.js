@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import api from '../../api/axios';
 import { showToast } from '../common/ToastNotifications';
 
 const VideoCall = ({ appointmentId, patientName, doctorName }) => {
@@ -10,7 +10,7 @@ const VideoCall = ({ appointmentId, patientName, doctorName }) => {
   const startCall = async () => {
     setLoading(true);
     try {
-      const res = await axios.post('http://localhost:5000/api/video/create-room', {
+      const res = await api.post('/video/create-room', {
         appointmentId
       });
       

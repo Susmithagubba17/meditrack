@@ -1,22 +1,19 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-// ✅ Removed useAuth since user is not used
+import React, { useState, useEffect, useCallback } from 'react';
+import api from '../../api/axios';
+import { useSocket } from '../../context/SocketContext';
 import { showToast } from '../common/ToastNotifications';
 
 const RefillRequest = () => {
+  const { socket } = useSocket();
   const [prescriptions, setPrescriptions] = useState([]);
   const [refillHistory, setRefillHistory] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const [prescriptionsRes, historyRes] = await Promise.all([
-        axios.get('http://localhost:5000/api/prescriptions'),
-        axios.get('http://localhost:5000/api/refills/history')
+        api.get('/prescriptions'),
+        api.get('/refills/history')
       ]);
       setPrescriptions(prescriptionsRes.data.data || []);
       setRefillHistory(historyRes.data.data || []);
@@ -25,15 +22,49 @@ const RefillRequest = () => {
       showToast.error('Failed to load data');
     }
     setLoading(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleRefillUpdated = (updated) => {
+      showToast.success(`💊 Refill request ${updated.status}`);
+      fetchData();
+    };
+    socket.on('refill:updated', handleRefillUpdated);
+    return () => {
+      socket.off('refill:updated', handleRefillUpdated);
+    };
+  }, [socket, fetchData]);
 
   const requestRefill = async (prescriptionId) => {
     try {
-      await axios.post('http://localhost:5000/api/refills', { prescriptionId });
+      await api.post('/refills', { prescriptionId });
       showToast.success('✅ Refill request sent to doctor!');
       fetchData();
     } catch (error) {
       showToast.error(error.response?.data?.message || 'Failed to request refill');
+    }
+  };
+
+  const downloadPrescriptionPDF = async (prescriptionId, prescriptionNumber) => {
+    try {
+      const response = await api.get(`/export/prescription/${prescriptionId}/pdf`, {
+        responseType: 'blob'
+      });
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `prescription_${prescriptionNumber || prescriptionId}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showToast.success('📄 Prescription PDF downloaded!');
+    } catch (error) {
+      showToast.error('Failed to download PDF');
     }
   };
 
@@ -73,6 +104,12 @@ const RefillRequest = () => {
               {pres.isActive && pres.refillsRemaining === 0 && (
                 <p style={styles.noRefills}>⚠️ No refills remaining - Please contact your doctor</p>
               )}
+              <button
+                onClick={() => downloadPrescriptionPDF(pres._id, pres.prescriptionNumber)}
+                style={{ ...styles.refillBtn, background: '#dc3545' }}
+              >
+                📄 Download PDF
+              </button>
             </div>
           ))}
         </div>

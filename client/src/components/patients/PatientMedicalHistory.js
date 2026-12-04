@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-// ✅ Removed unused 'user'
+import React, { useState, useEffect, useCallback } from 'react';
+import api from '../../api/axios';
+import { useAuth } from '../../context/AuthContext';
 import { showToast } from '../common/ToastNotifications';
 
 const PatientMedicalHistory = ({ patientId, onClose }) => {
+  const { user } = useAuth();
+  const isDoctor = user?.role === 'doctor';
   const [patientData, setPatientData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
@@ -12,16 +14,9 @@ const PatientMedicalHistory = ({ patientId, onClose }) => {
   const [newNote, setNewNote] = useState('');
   const [addingNote, setAddingNote] = useState(false);
 
-  // ✅ Fixed: Added fetchPatientData to dependency array
-  useEffect(() => {
-    fetchPatientData();
-  }, [patientId]);
-
-  const fetchPatientData = async () => {
+  const fetchPatientData = useCallback(async () => {
     try {
-      const res = await axios.get(
-        `http://localhost:5000/api/patients/${patientId}/medical-history`
-      );
+      const res = await api.get(`/patients/${patientId}/medical-history`);
       setPatientData(res.data.data);
       setEditData(res.data.data.patient);
     } catch (error) {
@@ -29,7 +24,11 @@ const PatientMedicalHistory = ({ patientId, onClose }) => {
       showToast.error('Failed to load patient data');
     }
     setLoading(false);
-  };
+  }, [patientId]);
+
+  useEffect(() => {
+    fetchPatientData();
+  }, [fetchPatientData]);
 
   const handleEditChange = (e) => {
     setEditData({ ...editData, [e.target.name]: e.target.value });
@@ -37,10 +36,7 @@ const PatientMedicalHistory = ({ patientId, onClose }) => {
 
   const handleSaveMedicalHistory = async () => {
     try {
-      await axios.put(
-        `http://localhost:5000/api/patients/${patientId}/medical-history`,
-        editData
-      );
+      await api.put(`/patients/${patientId}/medical-history`, editData);
       showToast.success('✅ Medical history updated!');
       setEditMode(false);
       fetchPatientData();
@@ -58,10 +54,7 @@ const PatientMedicalHistory = ({ patientId, onClose }) => {
     
     setAddingNote(true);
     try {
-      await axios.post(
-        `http://localhost:5000/api/patients/${patientId}/visit-notes`,
-        { note: newNote }
-      );
+      await api.post(`/patients/${patientId}/visit-notes`, { note: newNote });
       showToast.success('✅ Visit note added!');
       setNewNote('');
       fetchPatientData();
@@ -171,9 +164,11 @@ const PatientMedicalHistory = ({ patientId, onClose }) => {
             <div>
               <div style={styles.sectionHeader}>
                 <h3>📋 Medical History</h3>
-                <button onClick={() => setEditMode(!editMode)} style={styles.editBtn}>
-                  {editMode ? 'Cancel' : '✏️ Edit'}
-                </button>
+                {isDoctor && (
+                  <button onClick={() => setEditMode(!editMode)} style={styles.editBtn}>
+                    {editMode ? 'Cancel' : '✏️ Edit'}
+                  </button>
+                )}
               </div>
 
               {editMode ? (
@@ -309,21 +304,23 @@ const PatientMedicalHistory = ({ patientId, onClose }) => {
             <div>
               <div style={styles.noteSection}>
                 <h3>📝 Visit Notes</h3>
-                <div style={styles.noteInput}>
-                  <textarea
-                    value={newNote}
-                    onChange={(e) => setNewNote(e.target.value)}
-                    style={{...styles.input, minHeight: '80px'}}
-                    placeholder="Write your visit notes here..."
-                  />
-                  <button 
-                    onClick={handleAddVisitNote} 
-                    disabled={addingNote}
-                    style={styles.addNoteBtn}
-                  >
-                    {addingNote ? 'Adding...' : '➕ Add Note'}
-                  </button>
-                </div>
+                {isDoctor && (
+                  <div style={styles.noteInput}>
+                    <textarea
+                      value={newNote}
+                      onChange={(e) => setNewNote(e.target.value)}
+                      style={{...styles.input, minHeight: '80px'}}
+                      placeholder="Write your visit notes here..."
+                    />
+                    <button 
+                      onClick={handleAddVisitNote} 
+                      disabled={addingNote}
+                      style={styles.addNoteBtn}
+                    >
+                      {addingNote ? 'Adding...' : '➕ Add Note'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div style={styles.notesList}>

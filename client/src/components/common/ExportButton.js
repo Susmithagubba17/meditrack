@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import api from '../../api/axios';
 import { showToast } from './ToastNotifications';
 
 const ExportButton = ({ type, label, icon, variant = 'primary' }) => {
@@ -10,7 +10,7 @@ const ExportButton = ({ type, label, icon, variant = 'primary' }) => {
     const toastId = showToast.loading(`Exporting ${label}...`);
 
     try {
-      const response = await axios.get(`http://localhost:5000/api/export/${type}`, {
+      const response = await api.get(`/export/${type}`, {
         responseType: 'blob'
       });
 

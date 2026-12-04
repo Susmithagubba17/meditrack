@@ -1,41 +1,49 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const Prescription = require('../models/Prescription');
 
+const canReadPatientRecord = (reqUser, patientId) => {
+  if (reqUser.role === 'doctor' || reqUser.role === 'receptionist') return true;
+  return reqUser.role === 'patient' && reqUser._id.toString() === patientId.toString();
+};
+
 // @desc    Get patient medical history
 // @route   GET /api/patients/:id/medical-history
-// @access  Private (Doctor only)
+// @access  Private (Doctor, Receptionist, or owning Patient)
 const getMedicalHistory = async (req, res) => {
   try {
     const patientId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ success: false, message: 'Invalid patient ID' });
+    }
 
-    // Verify patient exists
-    const patient = await User.findById(patientId);
+    if (!canReadPatientRecord(req.user, patientId)) {
+      return res.status(403).json({ success: false, message: 'Not authorized to view this patient record' });
+    }
+
+    const patient = await User.findById(patientId).select('-password -resetPasswordToken -resetPasswordExpire');
     if (!patient || patient.role !== 'patient') {
-      return res.status(404).json({ 
-        success: false, 
-        message: 'Patient not found' 
+      return res.status(404).json({
+        success: false,
+        message: 'Patient not found'
       });
     }
 
-    // Get all appointments
     const appointments = await Appointment.find({ patientId })
       .populate('doctorId', 'name specialty')
       .sort({ dateTime: -1 });
 
-    // Get all prescriptions
     const prescriptions = await Prescription.find({ patientId })
       .populate('doctorId', 'name specialty')
       .sort({ createdAt: -1 });
 
-    // Get upcoming appointments
     const upcomingAppointments = appointments.filter(
-      apt => apt.status === 'scheduled' || apt.status === 'arrived'
+      (apt) => apt.status === 'scheduled' || apt.status === 'arrived'
     );
 
-    // Get past appointments
     const pastAppointments = appointments.filter(
-      apt => apt.status === 'completed' || apt.status === 'cancelled'
+      (apt) => apt.status === 'completed' || apt.status === 'cancelled'
     );
 
     res.status(200).json({
@@ -50,19 +58,20 @@ const getMedicalHistory = async (req, res) => {
           allergies: patient.allergies || [],
           medicalHistory: patient.medicalHistory || '',
           bloodGroup: patient.bloodGroup || 'Unknown',
-          emergencyContact: patient.emergencyContact || ''
+          emergencyContact: patient.emergencyContact || {},
+          visitNotes: patient.visitNotes || []
         },
         statistics: {
           totalAppointments: appointments.length,
           upcomingAppointments: upcomingAppointments.length,
           totalPrescriptions: prescriptions.length,
-          activePrescriptions: prescriptions.filter(p => p.isActive).length
+          activePrescriptions: prescriptions.filter((p) => p.isActive).length
         },
         appointments: {
           upcoming: upcomingAppointments,
           past: pastAppointments
         },
-        prescriptions: prescriptions
+        prescriptions
       }
     });
   } catch (error) {
@@ -77,19 +86,26 @@ const getMedicalHistory = async (req, res) => {
 const updateMedicalHistory = async (req, res) => {
   try {
     const patientId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ success: false, message: 'Invalid patient ID' });
+    }
+
     const { medicalHistory, allergies, bloodGroup, emergencyContact } = req.body;
 
     const patient = await User.findById(patientId);
-    if (!patient) {
-      return res.status(404).json({ 
-        success: false, 
-        message: 'Patient not found' 
+    if (!patient || patient.role !== 'patient') {
+      return res.status(404).json({
+        success: false,
+        message: 'Patient not found'
       });
     }
 
-    // Update only provided fields
     if (medicalHistory !== undefined) patient.medicalHistory = medicalHistory;
-    if (allergies !== undefined) patient.allergies = allergies;
+    if (allergies !== undefined) {
+      patient.allergies = Array.isArray(allergies)
+        ? allergies.map((a) => String(a).trim()).filter(Boolean)
+        : String(allergies).split(',').map((a) => a.trim()).filter(Boolean);
+    }
     if (bloodGroup !== undefined) patient.bloodGroup = bloodGroup;
     if (emergencyContact !== undefined) patient.emergencyContact = emergencyContact;
 
@@ -112,28 +128,33 @@ const updateMedicalHistory = async (req, res) => {
 const addVisitNote = async (req, res) => {
   try {
     const patientId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ success: false, message: 'Invalid patient ID' });
+    }
+
     const { note, appointmentId } = req.body;
+    if (!note || !String(note).trim()) {
+      return res.status(400).json({ success: false, message: 'Visit note text is required' });
+    }
 
     const patient = await User.findById(patientId);
-    if (!patient) {
-      return res.status(404).json({ 
-        success: false, 
-        message: 'Patient not found' 
+    if (!patient || patient.role !== 'patient') {
+      return res.status(404).json({
+        success: false,
+        message: 'Patient not found'
       });
     }
 
-    // Initialize visitNotes array if it doesn't exist
     if (!patient.visitNotes) {
       patient.visitNotes = [];
     }
 
-    // Add new visit note
     patient.visitNotes.push({
       date: new Date(),
       doctorId: req.user._id,
       doctorName: req.user.name,
-      note: note,
-      appointmentId: appointmentId || null
+      note: String(note).trim(),
+      appointmentId: appointmentId && mongoose.Types.ObjectId.isValid(appointmentId) ? appointmentId : null
     });
 
     await patient.save();
@@ -151,16 +172,23 @@ const addVisitNote = async (req, res) => {
 
 // @desc    Get patient visit notes
 // @route   GET /api/patients/:id/visit-notes
-// @access  Private (Doctor only)
+// @access  Private (Doctor or owning Patient)
 const getVisitNotes = async (req, res) => {
   try {
     const patientId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ success: false, message: 'Invalid patient ID' });
+    }
+
+    if (!canReadPatientRecord(req.user, patientId)) {
+      return res.status(403).json({ success: false, message: 'Not authorized' });
+    }
 
     const patient = await User.findById(patientId);
-    if (!patient) {
-      return res.status(404).json({ 
-        success: false, 
-        message: 'Patient not found' 
+    if (!patient || patient.role !== 'patient') {
+      return res.status(404).json({
+        success: false,
+        message: 'Patient not found'
       });
     }
 

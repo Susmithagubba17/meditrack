@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 
 const Profile = () => {
@@ -13,7 +13,7 @@ const Profile = () => {
     phone: '',
     specialty: '',
     dob: '',
-    allergies: []
+    allergies: ''
   });
   const [passwordData, setPasswordData] = useState({
     currentPassword: '',
@@ -28,7 +28,7 @@ const Profile = () => {
         phone: user.phone || '',
         specialty: user.specialty || '',
         dob: user.dob ? user.dob.split('T')[0] : '',
-        allergies: user.allergies || []
+        allergies: Array.isArray(user.allergies) ? user.allergies.join(', ') : (user.allergies || '')
       });
     }
   }, [user]);
@@ -48,7 +48,13 @@ const Profile = () => {
     setMessage('');
 
     try {
-      const res = await axios.put('http://localhost:5000/api/users/profile', formData);
+      const payload = {
+        ...formData,
+        allergies: typeof formData.allergies === 'string'
+          ? formData.allergies.split(',').map((a) => a.trim()).filter(Boolean)
+          : formData.allergies
+      };
+      const res = await api.put('/users/profile', payload);
       setMessage(res.data.message);
       // Update user in context
       setUser(res.data.data);
@@ -77,7 +83,7 @@ const Profile = () => {
     setMessage('');
 
     try {
-      await axios.put('http://localhost:5000/api/users/change-password', {
+      await api.put('/users/change-password', {
         currentPassword: passwordData.currentPassword,
         newPassword: passwordData.newPassword
       });
@@ -160,6 +166,9 @@ const Profile = () => {
                 <option value="Ophthalmologist">Ophthalmologist</option>
                 <option value="Psychiatrist">Psychiatrist</option>
                 <option value="Radiologist">Radiologist</option>
+                <option value="Surgeon">Surgeon</option>
+                <option value="Urologist">Urologist</option>
+                <option value="ENT Specialist">ENT Specialist</option>
               </select>
             </div>
           )}

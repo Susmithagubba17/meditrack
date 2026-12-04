@@ -42,9 +42,9 @@ const generatePrescriptionPDF = async (prescription, patient, doctor) => {
          .font('Helvetica-Bold')
          .text('Doctor Information:')
          .font('Helvetica')
-         .text(`Name: Dr. ${doctor.name}`)
-         .text(`Specialty: ${doctor.specialty || 'General'}`)
-         .text(`Phone: ${doctor.phone}`)
+         .text(`Name: Dr. ${doctor?.name || 'N/A'}`)
+         .text(`Specialty: ${doctor?.specialty || 'General'}`)
+         .text(`Phone: ${doctor?.phone || 'N/A'}`)
          .moveDown(0.5);
 
       // Patient Info
@@ -52,9 +52,9 @@ const generatePrescriptionPDF = async (prescription, patient, doctor) => {
          .font('Helvetica-Bold')
          .text('Patient Information:')
          .font('Helvetica')
-         .text(`Name: ${patient.name}`)
-         .text(`DOB: ${new Date(patient.dob).toLocaleDateString()}`)
-         .text(`Phone: ${patient.phone}`)
+         .text(`Name: ${patient?.name || 'N/A'}`)
+         .text(`DOB: ${patient?.dob ? new Date(patient.dob).toLocaleDateString() : 'N/A'}`)
+         .text(`Phone: ${patient?.phone || 'N/A'}`)
          .moveDown(0.5);
 
       // Medications

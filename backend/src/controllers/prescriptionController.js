@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Prescription = require('../models/Prescription');
 const User = require('../models/User');
 const { sendPrescriptionEmail } = require('../services/emailService');
@@ -26,6 +27,10 @@ const getPrescriptions = async (req, res) => {
 
 const getPrescription = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid prescription ID' });
+    }
+
     const prescription = await Prescription.findById(req.params.id)
       .populate('patientId', 'name email phone')
       .populate('doctorId', 'name email specialty');
@@ -34,10 +39,10 @@ const getPrescription = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Prescription not found' });
     }
 
-    if (req.user.role === 'patient' && prescription.patientId._id.toString() !== req.user._id.toString()) {
+    if (req.user.role === 'patient' && prescription.patientId?._id.toString() !== req.user._id.toString()) {
       return res.status(403).json({ success: false, message: 'Not authorized' });
     }
-    if (req.user.role === 'doctor' && prescription.doctorId._id.toString() !== req.user._id.toString()) {
+    if (req.user.role === 'doctor' && prescription.doctorId?._id.toString() !== req.user._id.toString()) {
       return res.status(403).json({ success: false, message: 'Not authorized' });
     }
 
@@ -50,8 +55,6 @@ const getPrescription = async (req, res) => {
 
 const createPrescription = async (req, res) => {
   try {
-    console.log('📨 Creating prescription with data:', req.body);
-
     const { patientId, appointmentId, medications, notes, refillsRemaining } = req.body;
 
     if (req.user.role !== 'doctor') {
@@ -59,6 +62,10 @@ const createPrescription = async (req, res) => {
         success: false, 
         message: 'Only doctors can create prescriptions' 
       });
+    }
+
+    if (!patientId || !mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ success: false, message: 'Valid patientId is required' });
     }
 
     const patient = await User.findById(patientId);
@@ -92,20 +99,22 @@ const createPrescription = async (req, res) => {
       refillsRemaining: refillsRemaining || 0
     });
 
-    // ✅ Populate patient and doctor for email
+    // ✅ Populate patient and doctor for response
     const populatedPrescription = await Prescription.findById(prescription._id)
-      .populate('patientId')
-      .populate('doctorId');
+      .populate('patientId', 'name email phone')
+      .populate('doctorId', 'name email specialty');
 
     // ✅ Send prescription email
     try {
-      await sendPrescriptionEmail(
+      const emailSent = await sendPrescriptionEmail(
         patient.email,
         patient.name,
         medications,
         prescription.prescriptionNumber
       );
-      console.log('📧 Prescription email sent to:', patient.email);
+      if (emailSent) {
+        console.log('📧 Prescription email sent to:', patient.email);
+      }
     } catch (emailError) {
       console.error('❌ Email error (prescription created anyway):', emailError);
     }
@@ -126,7 +135,7 @@ const createPrescription = async (req, res) => {
 
     res.status(201).json({ 
       success: true, 
-      data: prescription,
+      data: populatedPrescription || prescription,
       message: 'Prescription created successfully!' 
     });
   } catch (error) {
@@ -143,6 +152,10 @@ const createPrescription = async (req, res) => {
 
 const deactivatePrescription = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid prescription ID' });
+    }
+
     const prescription = await Prescription.findById(req.params.id);
     if (!prescription) {
       return res.status(404).json({ success: false, message: 'Prescription not found' });
